@@ -1,4 +1,4 @@
-"""Write an experiment's results to disk: JSON, Markdown tables and figures."""
+"""Write the results to results/: a JSON file, a Markdown page and two charts per symbol."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ SURFACE, INK, MUTED, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]
 
 
-def _md(df: pd.DataFrame, digits: int = 4) -> str:
+def markdown_table(df: pd.DataFrame, digits: int = 4) -> str:
     def fmt(v):
         if isinstance(v, (int, np.integer)):
             return f"{v:,}"
@@ -31,7 +31,7 @@ def _md(df: pd.DataFrame, digits: int = 4) -> str:
     return "\n".join([head, sep, *rows])
 
 
-def _axes(ax, title: str, ylabel: str):
+def style_axes(ax, title: str, ylabel: str):
     ax.set_facecolor(SURFACE)
     ax.set_title(title, loc="left", fontsize=11, color=INK, pad=10)
     ax.set_ylabel(ylabel, fontsize=9, color=MUTED)
@@ -42,7 +42,7 @@ def _axes(ax, title: str, ylabel: str):
     ax.spines["bottom"].set_color(GRID)
 
 
-def _lines(ax, series: dict[str, pd.Series]):
+def plot_lines(ax, series: dict[str, pd.Series]):
     for (name, s), color in zip(series.items(), SERIES, strict=False):
         x = pd.to_datetime(np.asarray(s.index, dtype=np.int64) * DAY_MS, unit="ms")
         ax.plot(x, s.to_numpy(), color=color, linewidth=2, label=name)
@@ -66,8 +66,8 @@ def write_figures(res: ExperimentResult, out: Path) -> list[Path]:
         loss = (p["y_vol"] - p[f"y_vol|{name}"]) ** 2
         gain[name] = (har - loss).groupby(day).mean().cumsum()
     fig, ax = plt.subplots(figsize=(9.5, 3.6), facecolor=SURFACE)
-    _axes(ax, f"{sym}: volatility forecast accuracy vs HAR, out of sample", "cumulative daily MSE gain over HAR\n(above 0 = better than HAR)")
-    _lines(ax, gain)
+    style_axes(ax, f"{sym}: volatility forecast accuracy vs HAR, out of sample", "cumulative daily MSE gain over HAR\n(above 0 = better than HAR)")
+    plot_lines(ax, gain)
     fig.tight_layout()
     f1 = out / f"{sym}_vol_vs_har.png"
     fig.savefig(f1, dpi=160)
@@ -75,8 +75,8 @@ def write_figures(res: ExperimentResult, out: Path) -> list[Path]:
 
     keep = ["taker, 0 bps threshold, zero fees", "maker, 8 bps threshold", "taker, 8 bps threshold", "taker, 0 bps threshold"]
     fig, ax = plt.subplots(figsize=(9.5, 3.6), facecolor=SURFACE)
-    _axes(ax, f"{sym}: return-forecast strategy, tick-level backtest, out of sample", "cumulative net PnL (USD, $10k position)")
-    _lines(ax, {k: res.daily_pnl[k].cumsum() for k in keep})
+    style_axes(ax, f"{sym}: return-forecast strategy, tick-level backtest, out of sample", "cumulative net PnL (USD, $10k position)")
+    plot_lines(ax, {k: res.daily_pnl[k].cumsum() for k in keep})
     # Symmetric log scale: the fee-paying curves are orders of magnitude below the zero-fee one.
     ax.set_yscale("symlog", linthresh=1000)
     ticks = [-100_000, -10_000, -1000, 0, 1000]
@@ -115,15 +115,15 @@ def write_report(res: ExperimentResult, out: str | Path, figures: bool = True) -
         "",
         f"## {res.config.ret_horizon}-minute return forecasts",
         "",
-        _md(res.return_table),
+        markdown_table(res.return_table),
         "",
         f"## {res.config.vol_horizon}-minute realised volatility forecasts",
         "",
-        _md(res.vol_table),
+        markdown_table(res.vol_table),
         "",
         "## Tick-level backtest of the LightGBM return forecast",
         "",
-        _md(res.backtests),
+        markdown_table(res.backtests),
         "",
     ]
     (out / f"{sym}.md").write_text("\n".join(md))

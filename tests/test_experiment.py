@@ -40,13 +40,13 @@ def test_pipeline_runs_end_to_end(synthetic_store, tmp_path):
 def test_a_leaky_feature_would_be_obvious(synthetic_store):
     """Sanity check on the evaluation itself: handing the model the label makes
     the IC jump to ~1, so a near-zero IC on honest features is not a bug."""
-    from tickforge.experiment import score, walk_forward_predict
+    from tickforge.experiment import predict, score_returns
 
     store, start, end = synthetic_store
     cfg = _cfg(start, end)
     ds = build_dataset(store, cfg)
-    honest, _, _ = walk_forward_predict(ds, cfg)
-    leaky, _, _ = walk_forward_predict(ds.assign(leak=ds["y_ret"]), cfg)
-    ic_honest = score(honest)[0].loc["lightgbm", "IC"]
-    ic_leaky = score(leaky)[0].loc["lightgbm", "IC"]
+    honest, _, _ = predict(ds, cfg)
+    leaky, _, _ = predict(ds.assign(leak=ds["y_ret"]), cfg)
+    ic_honest = score_returns(honest).loc["lightgbm", "IC"]
+    ic_leaky = score_returns(leaky).loc["lightgbm", "IC"]
     assert ic_leaky > 0.9 > abs(ic_honest) + 0.5
