@@ -5,9 +5,9 @@ python examples/quickstart.py
 
 from tickforge import backtest
 from tickforge.bars import make_bars
-from tickforge.data.synthetic import synthetic_trades
 from tickforge.features import build_features
 from tickforge.labels import forward_return
+from tickforge.synthetic import synthetic_trades
 from tickforge.validation import WalkForward
 
 trades = synthetic_trades(n=400_000, seed=0)

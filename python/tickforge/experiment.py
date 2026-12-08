@@ -16,8 +16,7 @@ from scipy import stats
 
 from tickforge import backtest, metrics
 from tickforge.bars import make_bars, regular_grid
-from tickforge.data.binance import date_range
-from tickforge.data.store import TickStore
+from tickforge.data import TickStore, date_range
 from tickforge.features import build_features
 from tickforge.labels import forward_log_rv, forward_return
 from tickforge.models import GBM, HAR, Column, Model, RidgeModel, Zero
@@ -32,7 +31,6 @@ class ExperimentConfig:
     cross_symbol: str | None = "ETHUSDT"
     start: dt.date = dt.date(2026, 8, 1)
     end: dt.date = dt.date(2026, 9, 30)
-    market: str = "um"
     bar_ms: int = 60_000
     ret_horizon: int = 5
     vol_horizon: int = 30
@@ -52,7 +50,7 @@ def bars_from_store(store: TickStore, symbol: str, cfg: ExperimentConfig) -> pd.
     into the next day so the result equals a single pass over all ticks."""
     out, carry = [], None
     for day in date_range(cfg.start, cfg.end):
-        trades = store.read("aggTrades", symbol, day, day, cfg.market)
+        trades = store.read("aggTrades", symbol, day, day)
         if carry is not None and len(carry):
             trades = pd.concat([carry, trades], ignore_index=True)
         b = make_bars(trades, cfg.bar_ms)
@@ -67,7 +65,7 @@ def build_dataset(store: TickStore, cfg: ExperimentConfig) -> pd.DataFrame:
     bars = bars_from_store(store, cfg.symbol, cfg)
     depth = None
     try:
-        depth = store.read("bookDepth", cfg.symbol, cfg.start, cfg.end, cfg.market)
+        depth = store.read("bookDepth", cfg.symbol, cfg.start, cfg.end)
     except FileNotFoundError:
         pass
     others = None
@@ -204,7 +202,7 @@ def run_backtests(store: TickStore, preds: pd.DataFrame, cfg: ExperimentConfig, 
     for d in np.unique(day):
         m = day == d
         date = dt.datetime.fromtimestamp(int(d) * 86_400, dt.timezone.utc).date()
-        trades = store.read("aggTrades", cfg.symbol, date, date, cfg.market)
+        trades = store.read("aggTrades", cfg.symbol, date, date)
         ts = preds.index[m].to_numpy(dtype=np.int64)
         px = preds["close"].to_numpy()[m]
         for name, th, costs in configs:

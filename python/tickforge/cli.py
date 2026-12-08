@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 
-from tickforge.data.store import TickStore
+from tickforge.data import TickStore
 
 TICK_SIZES = {"BTCUSDT": 0.1, "ETHUSDT": 0.01}
 
@@ -19,7 +19,6 @@ def main(argv: list[str] | None = None) -> int:
     ing.add_argument("--kinds", nargs="+", default=["aggTrades", "bookDepth"])
     ing.add_argument("--start", type=dt.date.fromisoformat, required=True)
     ing.add_argument("--end", type=dt.date.fromisoformat, required=True)
-    ing.add_argument("--market", default="um")
     ing.add_argument("--root", default="data")
 
     run = sub.add_parser("run", help="run the walk-forward experiment and write a report")
@@ -37,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
         store = TickStore(a.root)
         for sym in a.symbols:
             for kind in a.kinds:
-                print(sym, kind, store.ingest(kind, sym, a.start, a.end, a.market))
+                print(sym, kind, store.ingest(kind, sym, a.start, a.end))
     elif a.cmd == "run":
         from tickforge.experiment import ExperimentConfig, run_experiment
         from tickforge.report import write_report
