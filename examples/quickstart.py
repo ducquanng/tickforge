@@ -11,10 +11,10 @@ from tickforge.labels import forward_return
 from tickforge.validation import WalkForward
 
 trades = synthetic_trades(n=400_000, seed=0)
-bars = make_bars(trades, "dollar", 2_500)
+bars = make_bars(trades, 10_000)
 X = build_features(bars)
 y = forward_return(bars["close"], 5)
-print(f"{len(trades):,} trades -> {len(bars):,} dollar bars, {X.shape[1]} features")
+print(f"{len(trades):,} trades -> {len(bars):,} ten-second bars, {X.shape[1]} features")
 
 for k, (train, test) in enumerate(WalkForward(train_size=1500, test_size=500, horizon=5).split(len(X))):
     print(f"fold {k}: train on {train[0]}-{train[-1]}, test on {test[0]}-{test[-1]} (5-bar gap purged)")

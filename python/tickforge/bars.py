@@ -1,4 +1,4 @@
-"""Bar construction: thin pandas wrapper over the Rust aggregator."""
+"""Trades to one-minute bars (the aggregation itself runs in Rust)."""
 
 from __future__ import annotations
 
@@ -8,20 +8,18 @@ import pandas as pd
 from tickforge import _core
 
 
-def make_bars(trades: pd.DataFrame, kind: str = "time", threshold: float = 60_000) -> pd.DataFrame:
-    """Aggregate normalised trades (see ``data.binance.parse_agg_trades``) into bars.
+def make_bars(trades: pd.DataFrame, interval_ms: int = 60_000) -> pd.DataFrame:
+    """Aggregate trades (columns ts, price, qty, buyer_maker) into bars.
 
-    ``kind`` is "time" (threshold in ms), "tick", "volume" or "dollar".
-    ``close_ts`` is the first instant at which a bar is fully known; every
-    downstream timestamp join keys on it.
+    ``close_ts`` is the first moment a bar is fully known; every later join
+    keys on it, which is what keeps the features free of lookahead.
     """
     out = _core.build_bars(
         np.ascontiguousarray(trades["ts"].to_numpy(dtype=np.int64)),
         np.ascontiguousarray(trades["price"].to_numpy(dtype=np.float64)),
         np.ascontiguousarray(trades["qty"].to_numpy(dtype=np.float64)),
         np.ascontiguousarray(trades["buyer_maker"].to_numpy(dtype=bool)),
-        kind,
-        float(threshold),
+        int(interval_ms),
     )
     bars = pd.DataFrame(out)
     bars["sell_volume"] = bars["volume"] - bars["buy_volume"]

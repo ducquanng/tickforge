@@ -1,5 +1,5 @@
-//! Rust core of tickforge. The pure-Rust modules carry the logic and tests;
-//! the `python` feature adds the PyO3 bindings exposed as `tickforge._core`.
+//! Rust core of tickforge: bar aggregation (`bars`) and the backtest engine
+//! (`engine`). The `python` feature exposes both to Python as `tickforge._core`.
 
 pub mod bars;
 pub mod engine;
@@ -16,8 +16,7 @@ mod py {
         PyValueError::new_err(e)
     }
 
-    /// Aggregate trades into bars. `kind` is one of "time", "tick", "volume",
-    /// "dollar". Returns a dict of numpy arrays.
+    /// Aggregate trades into fixed-interval bars. Returns a dict of numpy arrays.
     #[pyfunction]
     fn build_bars<'py>(
         py: Python<'py>,
@@ -25,22 +24,14 @@ mod py {
         price: PyReadonlyArray1<'py, f64>,
         qty: PyReadonlyArray1<'py, f64>,
         buyer_maker: PyReadonlyArray1<'py, bool>,
-        kind: &str,
-        threshold: f64,
+        interval: i64,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let kind = match kind {
-            "time" => bars::BarKind::Time(threshold as i64),
-            "tick" => bars::BarKind::Tick(threshold as u64),
-            "volume" => bars::BarKind::Volume(threshold),
-            "dollar" => bars::BarKind::Dollar(threshold),
-            other => return Err(err(format!("unknown bar kind '{other}'"))),
-        };
         let b = bars::build_bars(
             ts.as_slice()?,
             price.as_slice()?,
             qty.as_slice()?,
             buyer_maker.as_slice()?,
-            kind,
+            interval,
         )
         .map_err(err)?;
         let d = PyDict::new(py);

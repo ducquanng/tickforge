@@ -6,7 +6,7 @@ from tickforge.bars import make_bars, regular_grid
 
 
 def test_time_bars_match_pandas_reference(trades):
-    bars = make_bars(trades, "time", 60_000)
+    bars = make_bars(trades, 60_000)
     bucket = trades["ts"] // 60_000
     ref = trades.assign(dollar=trades["price"] * trades["qty"], buy=np.where(trades["buyer_maker"], 0.0, trades["qty"])).groupby(bucket)
     ref = ref.agg(
@@ -29,20 +29,9 @@ def test_time_bars_match_pandas_reference(trades):
     np.testing.assert_array_equal(bars["n_trades"], ref["n"])
 
 
-@pytest.mark.parametrize("kind,threshold", [("tick", 500), ("volume", 100.0), ("dollar", 10_000.0)])
-def test_information_bars_conserve_volume(trades, kind, threshold):
-    bars = make_bars(trades, kind, threshold)
-    assert len(bars) > 10
-    used = int(bars["n_trades"].sum())
-    np.testing.assert_allclose(bars["volume"].sum(), trades["qty"].iloc[:used].sum())
-    assert (bars["high"] >= bars[["open", "close"]].max(axis=1)).all()
-    assert (bars["low"] <= bars[["open", "close"]].min(axis=1)).all()
-    assert bars["close_ts"].is_monotonic_increasing
-
-
-def test_unknown_kind_raises(trades):
+def test_rejects_bad_interval(trades):
     with pytest.raises(ValueError):
-        make_bars(trades, "renko", 1)
+        make_bars(trades, 0)
 
 
 def test_regular_grid_fills_gaps_without_inventing_volume():
@@ -54,7 +43,7 @@ def test_regular_grid_fills_gaps_without_inventing_volume():
             "buyer_maker": [True, False, True, False, True],
         }
     )
-    g = regular_grid(make_bars(t, "time", 60_000), 60_000)
+    g = regular_grid(make_bars(t, 60_000), 60_000)
     assert g["close_ts"].tolist() == [60_000, 120_000, 180_000, 240_000]
     assert g["empty"].tolist() == [False, True, True, False]
     assert g["close"].tolist() == [2.0, 2.0, 2.0, 4.0]

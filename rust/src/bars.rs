@@ -1,23 +1,11 @@
-//! Aggregation of raw trade ticks into bars.
+//! Turn a stream of trades into fixed-interval bars.
 //!
-//! Besides OHLCV the bars carry signed order flow (aggressor-side volume),
-//! which is the raw material for most microstructure features.
+//! Each bar carries OHLC, volume, dollar volume, the volume bought by
+//! aggressive buyers (for order-flow features) and the trade count.
 //!
-//! Point-in-time contract: `close_ts` is the first timestamp at which the bar
-//! is fully known. A bar that is still forming when the input ends is dropped,
-//! so appending more ticks never changes a bar that was already emitted.
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum BarKind {
-    /// Fixed wall-clock interval, in the same unit as the input timestamps.
-    Time(i64),
-    /// Fixed number of trades.
-    Tick(u64),
-    /// Fixed traded base-asset volume.
-    Volume(f64),
-    /// Fixed traded quote-asset notional.
-    Dollar(f64),
-}
+//! `close_ts` is the first moment the bar is fully known. The bar that is
+//! still forming when the input ends is dropped, so adding more trades later
+//! never changes a bar that was already returned.
 
 #[derive(Debug, Default, Clone)]
 pub struct Bars {
@@ -37,14 +25,27 @@ impl Bars {
     pub fn len(&self) -> usize {
         self.close.len()
     }
+
     pub fn is_empty(&self) -> bool {
         self.close.is_empty()
     }
+
+    fn push(&mut self, bar: &Bar, open_ts: i64, close_ts: i64) {
+        self.open_ts.push(open_ts);
+        self.close_ts.push(close_ts);
+        self.open.push(bar.open);
+        self.high.push(bar.high);
+        self.low.push(bar.low);
+        self.close.push(bar.close);
+        self.volume.push(bar.volume);
+        self.dollar.push(bar.dollar);
+        self.buy_volume.push(bar.buy_volume);
+        self.n_trades.push(bar.n_trades);
+    }
 }
 
-struct Acc {
-    open_ts: i64,
-    last_ts: i64,
+/// The bar currently being filled.
+struct Bar {
     open: f64,
     high: f64,
     low: f64,
@@ -52,112 +53,74 @@ struct Acc {
     volume: f64,
     dollar: f64,
     buy_volume: f64,
-    n: i64,
+    n_trades: i64,
 }
 
-impl Acc {
-    fn start(ts: i64, p: f64) -> Self {
-        Acc {
-            open_ts: ts,
-            last_ts: ts,
-            open: p,
-            high: p,
-            low: p,
-            close: p,
+impl Bar {
+    fn new(price: f64) -> Self {
+        Bar {
+            open: price,
+            high: price,
+            low: price,
+            close: price,
             volume: 0.0,
             dollar: 0.0,
             buy_volume: 0.0,
-            n: 0,
+            n_trades: 0,
         }
     }
-    fn add(&mut self, ts: i64, p: f64, q: f64, buyer_maker: bool) {
-        self.last_ts = ts;
-        if p > self.high {
-            self.high = p;
-        }
-        if p < self.low {
-            self.low = p;
-        }
-        self.close = p;
-        self.volume += q;
-        self.dollar += p * q;
+
+    fn add(&mut self, price: f64, qty: f64, buyer_maker: bool) {
+        self.high = self.high.max(price);
+        self.low = self.low.min(price);
+        self.close = price;
+        self.volume += qty;
+        self.dollar += price * qty;
         if !buyer_maker {
-            // The buyer was the aggressor.
-            self.buy_volume += q;
+            // The seller was resting, so the buyer was the aggressor.
+            self.buy_volume += qty;
         }
-        self.n += 1;
-    }
-    fn flush(&self, close_ts: i64, out: &mut Bars) {
-        out.open_ts.push(self.open_ts);
-        out.close_ts.push(close_ts);
-        out.open.push(self.open);
-        out.high.push(self.high);
-        out.low.push(self.low);
-        out.close.push(self.close);
-        out.volume.push(self.volume);
-        out.dollar.push(self.dollar);
-        out.buy_volume.push(self.buy_volume);
-        out.n_trades.push(self.n);
+        self.n_trades += 1;
     }
 }
 
-/// Build bars from time-ordered trades. All slices must have equal length.
+/// Aggregate time-ordered trades into bars of `interval` (same unit as `ts`).
 ///
-/// Time bars are aligned to multiples of the interval; intervals with no
-/// trades produce no bar (callers that need a regular grid reindex afterwards).
+/// Bars are aligned to multiples of the interval. An interval with no trades
+/// produces no bar; the caller fills gaps if it needs a regular grid.
 pub fn build_bars(
     ts: &[i64],
     price: &[f64],
     qty: &[f64],
     buyer_maker: &[bool],
-    kind: BarKind,
+    interval: i64,
 ) -> Result<Bars, String> {
     let n = ts.len();
     if price.len() != n || qty.len() != n || buyer_maker.len() != n {
         return Err("input arrays must have equal length".into());
     }
-    match kind {
-        BarKind::Time(i) if i <= 0 => return Err("time interval must be positive".into()),
-        BarKind::Tick(0) => return Err("tick threshold must be positive".into()),
-        BarKind::Volume(v) | BarKind::Dollar(v) if v.is_nan() || v <= 0.0 => {
-            return Err("threshold must be positive".into());
-        }
-        _ => {}
+    if interval <= 0 {
+        return Err("interval must be positive".into());
     }
     let mut out = Bars::default();
-    let mut acc: Option<Acc> = None;
-    let mut bucket = 0i64;
+    let mut current: Option<(i64, Bar)> = None; // (bucket number, bar)
     for k in 0..n {
         if k > 0 && ts[k] < ts[k - 1] {
             return Err(format!("timestamps not sorted at index {k}"));
         }
-        if let BarKind::Time(interval) = kind {
-            let b = ts[k].div_euclid(interval);
-            if let Some(a) = &acc
-                && b != bucket
-            {
-                a.flush((bucket + 1) * interval, &mut out);
-                acc = None;
-            }
-            bucket = b;
-            acc.get_or_insert_with(|| Acc::start(b * interval, price[k]))
-                .add(ts[k], price[k], qty[k], buyer_maker[k]);
-            continue;
+        let bucket = ts[k].div_euclid(interval);
+        if let Some((b, bar)) = &current
+            && *b != bucket
+        {
+            out.push(bar, b * interval, (b + 1) * interval);
+            current = None;
         }
-        let a = acc.get_or_insert_with(|| Acc::start(ts[k], price[k]));
-        a.add(ts[k], price[k], qty[k], buyer_maker[k]);
-        let done = match kind {
-            BarKind::Tick(t) => a.n as u64 >= t,
-            BarKind::Volume(v) => a.volume >= v,
-            BarKind::Dollar(d) => a.dollar >= d,
-            BarKind::Time(_) => unreachable!(),
-        };
-        if done {
-            a.flush(a.last_ts, &mut out);
-            acc = None;
-        }
+        current
+            .get_or_insert_with(|| (bucket, Bar::new(price[k])))
+            .1
+            .add(price[k], qty[k], buyer_maker[k]);
     }
-    // The bar still forming at end-of-input is intentionally dropped.
+    // The bar still forming at the end of the input is dropped on purpose.
     Ok(out)
 }
 
@@ -175,9 +138,9 @@ mod tests {
     }
 
     #[test]
-    fn time_bars_ohlcv_and_flow() {
+    fn ohlcv_and_order_flow() {
         let (t, p, q, m) = sample();
-        let b = build_bars(&t, &p, &q, &m, BarKind::Time(1000)).unwrap();
+        let b = build_bars(&t, &p, &q, &m, 1000).unwrap();
         // Buckets 0 and 1 are complete; bucket 3 is still forming and dropped.
         assert_eq!(b.len(), 2);
         assert_eq!(b.open_ts, vec![0, 1000]);
@@ -193,56 +156,22 @@ mod tests {
     }
 
     #[test]
-    fn volume_bars_close_on_threshold() {
+    fn adding_trades_never_rewrites_returned_bars() {
         let (t, p, q, m) = sample();
-        let b = build_bars(&t, &p, &q, &m, BarKind::Volume(3.0)).unwrap();
-        assert_eq!(b.volume, vec![3.0, 3.0, 5.0]);
-        assert_eq!(b.close_ts, vec![10, 1500, 3000]);
-    }
-
-    #[test]
-    fn tick_bars() {
-        let (t, p, q, m) = sample();
-        let b = build_bars(&t, &p, &q, &m, BarKind::Tick(2)).unwrap();
-        assert_eq!(b.len(), 3);
-        assert_eq!(b.close, vec![101.0, 100.0, 103.0]);
-    }
-
-    #[test]
-    fn appending_ticks_never_rewrites_emitted_bars() {
-        let (t, p, q, m) = sample();
-        for kind in [
-            BarKind::Time(1000),
-            BarKind::Volume(3.0),
-            BarKind::Dollar(250.0),
-            BarKind::Tick(2),
-        ] {
-            let full = build_bars(&t, &p, &q, &m, kind).unwrap();
-            for cut in 1..t.len() {
-                let part = build_bars(&t[..cut], &p[..cut], &q[..cut], &m[..cut], kind).unwrap();
-                let k = part.len();
-                assert!(k <= full.len());
-                assert_eq!(part.close[..], full.close[..k]);
-                assert_eq!(part.close_ts[..], full.close_ts[..k]);
-                assert_eq!(part.volume[..], full.volume[..k]);
-            }
+        let full = build_bars(&t, &p, &q, &m, 1000).unwrap();
+        for cut in 1..t.len() {
+            let part = build_bars(&t[..cut], &p[..cut], &q[..cut], &m[..cut], 1000).unwrap();
+            let k = part.len();
+            assert_eq!(part.close[..], full.close[..k]);
+            assert_eq!(part.close_ts[..], full.close_ts[..k]);
+            assert_eq!(part.volume[..], full.volume[..k]);
         }
     }
 
     #[test]
-    fn rejects_unsorted_and_bad_params() {
-        assert!(
-            build_bars(
-                &[2, 1],
-                &[1.0, 1.0],
-                &[1.0, 1.0],
-                &[true, true],
-                BarKind::Tick(1)
-            )
-            .is_err()
-        );
-        assert!(build_bars(&[1], &[1.0], &[1.0], &[true], BarKind::Time(0)).is_err());
-        assert!(build_bars(&[1], &[1.0], &[1.0], &[true], BarKind::Volume(0.0)).is_err());
-        assert!(build_bars(&[1], &[1.0, 2.0], &[1.0], &[true], BarKind::Tick(1)).is_err());
+    fn rejects_bad_input() {
+        assert!(build_bars(&[2, 1], &[1.0, 1.0], &[1.0, 1.0], &[true, true], 10).is_err());
+        assert!(build_bars(&[1], &[1.0], &[1.0], &[true], 0).is_err());
+        assert!(build_bars(&[1], &[1.0, 2.0], &[1.0], &[true], 10).is_err());
     }
 }

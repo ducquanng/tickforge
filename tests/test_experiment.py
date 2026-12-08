@@ -14,7 +14,7 @@ def _cfg(start, end):
 def test_daily_bar_building_equals_single_pass(synthetic_store):
     store, start, end = synthetic_store
     cfg = _cfg(start, end)
-    one_pass = make_bars(store.read("aggTrades", "AAAUSDT", start, end), "time", 60_000)
+    one_pass = make_bars(store.read("aggTrades", "AAAUSDT", start, end), 60_000)
     daily = bars_from_store(store, "AAAUSDT", cfg)
     daily = daily[~daily["empty"]]
     np.testing.assert_array_equal(daily["close_ts"], one_pass["close_ts"])

@@ -11,7 +11,7 @@ from tickforge.labels import forward_log_rv, forward_return
 
 @pytest.fixture(scope="module")
 def bars(trades):
-    return regular_grid(make_bars(trades, "time", 5_000), 5_000)
+    return regular_grid(make_bars(trades, 5_000), 5_000)
 
 
 def _depth(bars, seed=0):

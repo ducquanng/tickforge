@@ -6,7 +6,7 @@ from tickforge.bars import make_bars
 
 
 def test_pnl_identity_and_fee_accounting(trades):
-    bars = make_bars(trades, "time", 60_000)
+    bars = make_bars(trades, 60_000)
     rng = np.random.default_rng(0)
     target = rng.choice([-1.0, 0.0, 1.0], len(bars))
     target[-1] = 0.0
@@ -21,7 +21,7 @@ def test_pnl_identity_and_fee_accounting(trades):
 
 
 def test_random_trading_loses_the_spread(trades):
-    bars = make_bars(trades, "time", 10_000)
+    bars = make_bars(trades, 10_000)
     rng = np.random.default_rng(3)
     target = rng.choice([-1.0, 1.0], len(bars))
     r = backtest.run(trades, bars["close_ts"].to_numpy(), target, backtest.Costs(taker_fee_bps=0.0, slippage_bps=1.0, tick_size=0.01))
@@ -29,7 +29,7 @@ def test_random_trading_loses_the_spread(trades):
 
 
 def test_more_latency_cannot_fill_earlier(trades):
-    ts = make_bars(trades, "time", 60_000)["close_ts"].to_numpy()
+    ts = make_bars(trades, 60_000)["close_ts"].to_numpy()
     tgt = np.resize([1.0, 0.0], len(ts))
     fast = backtest.run(trades, ts, tgt, backtest.Costs(latency=0))
     slow = backtest.run(trades, ts, tgt, backtest.Costs(latency=5_000))

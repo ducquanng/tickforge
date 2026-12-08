@@ -55,7 +55,7 @@ def bars_from_store(store: TickStore, symbol: str, cfg: ExperimentConfig) -> pd.
         trades = store.read("aggTrades", symbol, day, day, cfg.market)
         if carry is not None and len(carry):
             trades = pd.concat([carry, trades], ignore_index=True)
-        b = make_bars(trades, "time", cfg.bar_ms)
+        b = make_bars(trades, cfg.bar_ms)
         cut = b["close_ts"].iloc[-1] if len(b) else trades["ts"].iloc[0]
         carry = trades[trades["ts"] >= cut]
         out.append(b)
