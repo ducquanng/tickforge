@@ -1,9 +1,7 @@
 import numpy as np
-import pandas as pd
 import pytest
 
 from tickforge import backtest
-from tickforge._core import OrderBook
 from tickforge.bars import make_bars
 
 
@@ -46,17 +44,3 @@ def test_threshold_targets():
 def test_engine_rejects_unsorted_orders(trades):
     with pytest.raises(ValueError):
         backtest.run(trades, np.array([trades["ts"].iloc[10], trades["ts"].iloc[5]]), np.array([1.0, 0.0]))
-
-
-def test_order_book_bindings():
-    b = OrderBook(0.5)
-    b.update_many("bid", [(100.0, 2.0), (99.5, 1.0)])
-    b.update("ask", 100.5, 6.0)
-    assert b.best_bid() == (100.0, 2.0)
-    assert b.spread() == 0.5
-    assert b.imbalance(1) == pytest.approx(-0.5)
-    assert b.sweep_vwap("bid", 3.0) == pytest.approx((200.0 + 99.5) / 3)
-    assert b.sweep_vwap("ask", 7.0) is None
-    with pytest.raises(ValueError):
-        b.update("middle", 1.0, 1.0)
-    assert isinstance(pd.DataFrame(b.depth("bid", 5)), pd.DataFrame)

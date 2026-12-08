@@ -2,12 +2,11 @@
 //! the `python` feature adds the PyO3 bindings exposed as `tickforge._core`.
 
 pub mod bars;
-pub mod book;
 pub mod engine;
 
 #[cfg(feature = "python")]
 mod py {
-    use crate::{bars, book, engine};
+    use crate::{bars, engine};
     use numpy::{IntoPyArray, PyReadonlyArray1};
     use pyo3::exceptions::PyValueError;
     use pyo3::prelude::*;
@@ -108,77 +107,10 @@ mod py {
         Ok(d)
     }
 
-    fn side(s: &str) -> PyResult<book::Side> {
-        match s {
-            "bid" | "b" => Ok(book::Side::Bid),
-            "ask" | "a" => Ok(book::Side::Ask),
-            other => Err(err(format!("unknown side '{other}'"))),
-        }
-    }
-
-    /// Price-level limit order book.
-    #[pyclass]
-    struct OrderBook {
-        inner: book::OrderBook,
-    }
-
-    #[pymethods]
-    impl OrderBook {
-        #[new]
-        fn new(tick_size: f64) -> PyResult<Self> {
-            Ok(OrderBook {
-                inner: book::OrderBook::new(tick_size).map_err(err)?,
-            })
-        }
-        fn clear(&mut self) {
-            self.inner.clear()
-        }
-        fn update(&mut self, side_: &str, price: f64, qty: f64) -> PyResult<()> {
-            self.inner.update(side(side_)?, price, qty);
-            Ok(())
-        }
-        /// Apply many (price, qty) level updates to one side.
-        fn update_many(&mut self, side_: &str, levels: Vec<(f64, f64)>) -> PyResult<()> {
-            let s = side(side_)?;
-            for (p, q) in levels {
-                self.inner.update(s, p, q);
-            }
-            Ok(())
-        }
-        fn best_bid(&self) -> Option<(f64, f64)> {
-            self.inner.best_bid()
-        }
-        fn best_ask(&self) -> Option<(f64, f64)> {
-            self.inner.best_ask()
-        }
-        fn mid(&self) -> Option<f64> {
-            self.inner.mid()
-        }
-        fn spread(&self) -> Option<f64> {
-            self.inner.spread()
-        }
-        fn microprice(&self) -> Option<f64> {
-            self.inner.microprice()
-        }
-        fn imbalance(&self, levels: usize) -> Option<f64> {
-            self.inner.imbalance(levels)
-        }
-        fn depth(&self, side_: &str, levels: usize) -> PyResult<Vec<(f64, f64)>> {
-            Ok(self.inner.depth(side(side_)?, levels))
-        }
-        fn sweep_vwap(&self, side_: &str, qty: f64) -> PyResult<Option<f64>> {
-            Ok(self.inner.sweep_vwap(side(side_)?, qty))
-        }
-        fn n_levels(&self) -> (usize, usize) {
-            self.inner.n_levels()
-        }
-    }
-
     #[pymodule]
     fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_function(wrap_pyfunction!(build_bars, m)?)?;
         m.add_function(wrap_pyfunction!(run_backtest, m)?)?;
-        m.add_class::<OrderBook>()?;
         Ok(())
     }
 }

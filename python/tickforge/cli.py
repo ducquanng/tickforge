@@ -1,9 +1,8 @@
-"""Command line entry point: ``tickforge ingest | run | record``."""
+"""Command line entry point: ``tickforge ingest`` and ``tickforge run``."""
 
 from __future__ import annotations
 
 import argparse
-import asyncio
 import datetime as dt
 
 from tickforge.data.store import TickStore
@@ -33,11 +32,6 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--root", default="data")
     run.add_argument("--out", default="results")
 
-    rec = sub.add_parser("record", help="record the live spot L2 order book")
-    rec.add_argument("--symbol", default="BTCUSDT")
-    rec.add_argument("--seconds", type=float, default=60)
-    rec.add_argument("--out", default="data/live/book.parquet")
-
     a = ap.parse_args(argv)
     if a.cmd == "ingest":
         store = TickStore(a.root)
@@ -59,11 +53,6 @@ def main(argv: list[str] | None = None) -> int:
         res = run_experiment(TickStore(a.root), cfg)
         path = write_report(res, a.out)
         print(path.read_text())
-    elif a.cmd == "record":
-        from tickforge.live.recorder import record
-
-        df = asyncio.run(record(a.symbol, a.seconds, a.out))
-        print(f"recorded {len(df)} book updates to {a.out}")
     return 0
 
 

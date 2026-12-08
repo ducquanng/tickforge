@@ -1,8 +1,6 @@
-"""Partitioned Parquet store with DuckDB as the query layer.
+"""Partitioned Parquet store: one file per symbol and day.
 
 Layout: ``<root>/<market>/<kind>/symbol=<SYMBOL>/date=<YYYY-MM-DD>.parquet``.
-One file per symbol-day keeps ingestion idempotent and lets DuckDB prune
-partitions from the path.
 """
 
 from __future__ import annotations
@@ -10,7 +8,6 @@ from __future__ import annotations
 import datetime as dt
 from pathlib import Path
 
-import duckdb
 import pandas as pd
 
 from tickforge.data.binance import BinancePublicData, date_range
@@ -59,9 +56,3 @@ class TickStore:
         if not files:
             raise FileNotFoundError(f"no {kind} data for {symbol} between {start} and {end}")
         return pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
-
-    def sql(self, query: str) -> pd.DataFrame:
-        """Run DuckDB SQL. ``{root}`` in the query expands to the store root, e.g.
-        ``SELECT symbol, count(*) FROM read_parquet('{root}/um/aggTrades/*/*.parquet', hive_partitioning=true) GROUP BY 1``.
-        """
-        return duckdb.sql(query.format(root=self.root.as_posix())).df()

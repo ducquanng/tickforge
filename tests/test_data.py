@@ -55,7 +55,7 @@ def test_url_layout():
     assert u == "https://data.binance.vision/data/futures/um/daily/aggTrades/BTCUSDT/BTCUSDT-aggTrades-2026-09-01.zip"
 
 
-def test_store_round_trip_is_idempotent_and_queryable(tmp_path):
+def test_store_round_trip_is_idempotent(tmp_path):
     store = TickStore(tmp_path)
     df = binance.parse_agg_trades(FUTURES)
 
@@ -71,7 +71,5 @@ def test_store_round_trip_is_idempotent_and_queryable(tmp_path):
     assert store.ingest("aggTrades", "BTCUSDT", a, b, client=Fake()) == {"written": 0, "skipped": 1, "missing": 1}
     back = store.read("aggTrades", "BTCUSDT", a, b)
     np.testing.assert_array_equal(back["ts"], df["ts"])
-    q = store.sql("SELECT symbol, count(*) AS n FROM read_parquet('{root}/um/aggTrades/*/*.parquet', hive_partitioning=true) GROUP BY 1")
-    assert q.to_dict("records") == [{"symbol": "BTCUSDT", "n": 2}]
     with pytest.raises(FileNotFoundError):
         store.read("aggTrades", "ETHUSDT", a, b)

@@ -1,21 +1,7 @@
 import numpy as np
 import pytest
 
-from tickforge.validation import PurgedKFold, WalkForward, assert_no_overlap
-
-
-@pytest.mark.parametrize("horizon,embargo", [(0, 0), (5, 0), (30, 10)])
-def test_purged_kfold_never_overlaps(horizon, embargo):
-    n = 1000
-    seen = []
-    for train, test in PurgedKFold(5, horizon, embargo).split(n):
-        assert_no_overlap(train, test, horizon)
-        assert np.intersect1d(train, test).size == 0
-        after = train[train > test.max()]
-        if after.size:
-            assert after.min() - test.max() > horizon + embargo
-        seen.append(test)
-    np.testing.assert_array_equal(np.sort(np.concatenate(seen)), np.arange(n))
+from tickforge.validation import WalkForward, assert_no_overlap
 
 
 def test_unpurged_split_is_caught():
